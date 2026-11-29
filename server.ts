@@ -94,9 +94,28 @@ async function proxyRemoteAsset(req: http.IncomingMessage, res: http.ServerRespo
   }
 }
 
+function parseRequestTarget(req: http.IncomingMessage): { pathname: string; search: string } | null {
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    return null;
+  }
+  try {
+    return { pathname: decodeURIComponent(parsedUrl.pathname), search: parsedUrl.search };
+  } catch {
+    return null;
+  }
+}
+
 const server = http.createServer(async (req, res) => {
-  const parsedUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-  let pathname = decodeURIComponent(parsedUrl.pathname);
+  const target = parseRequestTarget(req);
+  if (!target) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad request');
+    return;
+  }
+  let pathname = target.pathname;
 
   // Support canonical /abdulrhman/... prefix transparently
   if (pathname === '/abdulrhman' || pathname === '/abdulrhman/') {
@@ -119,13 +138,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/')) {
-    delegateToDialogueServer(req, res, pathname + parsedUrl.search);
+    delegateToDialogueServer(req, res, pathname + target.search);
     return;
   }
 
   // Root redirect straight to /raven/#top so the preview opens directly on the user's RAVEN page
   if (pathname === '/' || pathname === '/index.html') {
-    const query = parsedUrl.search || '';
+    const query = target.search || '';
     res.writeHead(302, { Location: `/raven/${query}#top` });
     res.end();
     return;
@@ -144,7 +163,7 @@ const server = http.createServer(async (req, res) => {
   // Directory index handling
   if (fs.existsSync(candidatePath) && fs.statSync(candidatePath).isDirectory()) {
     if (!pathname.endsWith('/')) {
-      res.writeHead(302, { Location: `${pathname}/${parsedUrl.search}` });
+      res.writeHead(302, { Location: `${pathname}/${target.search}` });
       res.end();
       return;
     }
